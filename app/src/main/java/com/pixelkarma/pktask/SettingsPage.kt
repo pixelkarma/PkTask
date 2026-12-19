@@ -2,7 +2,13 @@ package com.pixelkarma.pktask
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -58,17 +64,19 @@ fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(onClick = {
-            focus.clearFocus()
-            pickingColor = true
-        }, shape = RoundedCornerShape(16.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("Primary color", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Box(Modifier.size(18.dp).background(board.primaryColor.dark, CircleShape))
-                Text(board.primaryColor.name, style = MaterialTheme.typography.bodyMedium)
-                Icon(Icons.Default.KeyboardArrowRight, null)
+        Surface(shape = RoundedCornerShape(16.dp)) {
+            Column {
+                Row(Modifier.fillMaxWidth().clickable {
+                    focus.clearFocus()
+                    pickingColor = true
+                }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Primary color", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(board.primaryColor.name, style = MaterialTheme.typography.bodyMedium)
+                    Icon(Icons.Default.KeyboardArrowRight, "All colors")
+                }
+                ColorSwatches(board.primaryColor) { save(board.copy(primaryColor = it)) }
             }
         }
         Text("Categories", style = MaterialTheme.typography.titleMedium)
@@ -162,4 +170,31 @@ private fun RemovalOptions(board: Board, category: Category, cancel: () -> Unit,
         }
     }
     TextButton(cancel, Modifier.fillMaxWidth()) { Text("Cancel") }
+}
+
+@Composable
+private fun ColorSwatches(selected: PrimaryColor, choose: (PrimaryColor) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 8.dp).selectableGroup()) {
+        val columns = if (maxWidth >= 288.dp) 6 else 3
+        Column {
+            PrimaryColor.entries.chunked(columns).forEach { options ->
+                Row(Modifier.fillMaxWidth()) {
+                    options.forEach { option ->
+                        val active = selected == option
+                        Box(Modifier.weight(1f).height(48.dp)
+                            .semantics { contentDescription = option.name }
+                            .selectable(active, role = Role.RadioButton) { choose(option) },
+                            contentAlignment = Alignment.Center) {
+                            val ring = if (active) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                else Modifier
+                            Box(Modifier.size(44.dp).then(ring).padding(5.dp).background(option.dark, CircleShape),
+                                contentAlignment = Alignment.Center) {
+                                if (active) Icon(Icons.Default.Check, null, tint = Color.Black)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

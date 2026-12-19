@@ -6,7 +6,7 @@ By **pixelkarma** · [Download Android APK](https://github.com/pixelkarma/PkTask
 
 ## First use
 
-Open Settings → Primary color to choose Mint, Sky, Lavender, Rose, Amber or Slate. The selection applies across all categories and follows the system light or dark theme.
+Tap a swatch at the top of Settings or open Primary color to choose Mint, Sky, Lavender, Rose, Amber or Slate. The selection applies across all categories and follows the system light or dark theme.
 
 Choose Personal or Work at the top. Overview, Tasks, Projects and search only show items in that category. Open Settings to add, rename or remove categories. To move a task, edit its title and select a category. For projects, select the category on the project page.
 
