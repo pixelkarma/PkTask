@@ -121,7 +121,7 @@ class BoardTest {
     }
 
     @Test fun projectCreationSelectsDestinationAndEditsCannotMoveIt() {
-        val work = board.createProject("  Brief  ", "work")
+        val work = board.createEntry("  Brief  ", "work", project = true)
         val created = work.activeEntries.single()
         assertEquals("Brief", created.title)
         assertTrue(created.project)
@@ -132,7 +132,7 @@ class BoardTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun unknownProjectDestinationIsRejected() {
-        board.createProject("Brief", "missing")
+        board.createEntry("Brief", "missing", project = true)
     }
 
     @Test fun categoryThemesSurviveRenameReloadAndSwitching() {
@@ -142,7 +142,7 @@ class BoardTest {
         val stored = Board.decode(custom.encode())
         assertEquals(PrimaryColor.Mint, stored.activeColor)
         assertEquals(PrimaryColor.Amber, stored.copy(activeId = "personal").activeColor)
-        val work = stored.createProject("Brief", "work")
+        val work = stored.createEntry("Brief", "work", project = true)
         assertEquals(PrimaryColor.Sky, work.activeColor)
         assertEquals("Office", work.activeCategory.name)
         assertEquals(PrimaryColor.Amber, work.editCategory("work", "Work", null).activeColor)
@@ -152,5 +152,28 @@ class BoardTest {
         val old = Board.decode("""{"categories":[{"id":"work","name":"Work"}],"activeId":"work","primaryColor":"Rose"}""")
         assertEquals(PrimaryColor.Rose, old.activeColor)
         assertEquals(PrimaryColor.Lavender, old.copy(primaryColor = PrimaryColor.Lavender).activeColor)
+    }
+
+    @Test fun newTaskGoesOnlyToChosenCategory() {
+        val saved = board.createEntry("  Call client  ", "work", project = false)
+        val loaded = Board.decode(saved.encode())
+        assertEquals("work", loaded.activeId)
+        val added = loaded.activeEntries.single()
+        assertFalse(added.project)
+        assertEquals("Call client", added.title)
+        assertEquals(board.entries, loaded.copy(activeId = "personal").activeEntries)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectEmptyTaskOnCreation() {
+        board.createEntry("   ", "work", project = false)
+    }
+
+    @Test fun categoryEditorAllowsColorOnlyChangeAndRejectsDuplicateName() {
+        assertTrue(board.validName("Personal", "personal"))
+        assertFalse(board.validName(" work ", "personal"))
+        val changed = board.editCategory("personal", "Personal", PrimaryColor.Rose)
+        assertEquals(PrimaryColor.Rose, changed.activeColor)
+        assertEquals(board.entries, changed.entries)
     }
 }

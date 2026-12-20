@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import kotlinx.coroutines.launch
 
+private enum class Creation { Task, Project }
 private enum class ViewMode { Overview, Tasks, Projects }
 
 @Composable
@@ -38,9 +39,8 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var creatingTask by rememberSaveable { mutableStateOf(false) }
-    var creatingProject by rememberSaveable { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
+    var choosingType by rememberSaveable { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf<Creation?>(null) }
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
     var target by rememberSaveable { mutableStateOf<String?>(null) }
     val current by rememberUpdatedState(board)
@@ -77,16 +77,7 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
     fun dismissInput() {
         keyboard?.hide()
         focus.clearFocus()
-        draft = ""
-        creatingTask = false
-        creatingProject = false
-    }
-
-    fun addTask() {
-        if (!creatingTask || draft.isBlank()) return
-        save(current.add(Entry(draft.trim())))
-        dismissInput()
-        scroll.requestScrollToItem(0)
+        creating = null
     }
 
     val detail = board.activeEntries.find { it.id == detailId && it.project }
@@ -95,7 +86,7 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
         detailId = null
     }
     BackHandler(query != null) { query = null }
-    BackHandler(creatingProject || creatingTask) { dismissInput() }
+    BackHandler(creating != null) { dismissInput() }
     BackHandler(detail != null) { leaveProject() }
     BackHandler(settings) { settings = false }
     val visible = board.activeEntries.filter { it.matches(query.orEmpty()) }
@@ -113,13 +104,17 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                 }
                 return@Column
             }
-            if (creatingProject) {
-                NewProjectPage(board, cancel = ::dismissInput) { name, category ->
-                    val updated = current.createProject(name, category)
+            val type = creating
+            if (type != null) {
+                NewEntryPage(board, type, cancel = ::dismissInput) { name, category ->
+                    val project = type == Creation.Project
+                    val updated = current.createEntry(name, category, project)
                     save(updated)
                     dismissInput()
+                    if (mode != ViewMode.Overview) mode = if (project) ViewMode.Projects else ViewMode.Tasks
                     val tasksBefore = updated.activeEntries.count { !it.project }
-                    scroll.requestScrollToItem(if (mode == ViewMode.Overview && tasksBefore > 0) tasksBefore + 1 else 0)
+                    val section = if (project && mode == ViewMode.Overview && tasksBefore > 0) tasksBefore + 1 else 0
+                    scroll.requestScrollToItem(section)
                 }
                 return@Column
             }
@@ -153,6 +148,7 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                             })
                         }
                     }
+                    IconButton({ choosingType = true }) { Icon(Icons.Default.Add, "Create") }
                     IconButton({ dismissInput(); query = "" }) { Icon(Icons.Default.Search, "Search") }
                     IconButton({ dismissInput(); snack.currentSnackbarData?.dismiss(); settings = true }) { Icon(Icons.Default.Settings, "Settings") }
                 } else {
@@ -167,7 +163,6 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                 ViewMode.entries.forEach { tab ->
                     val active = tab == mode
                     Surface(onClick = {
-                        if (mode != tab && creatingTask) dismissInput()
                         mode = tab
                         scope.launch { scroll.scrollToItem(0) }
                     }, modifier = Modifier.weight(1f).semantics { selected = active }, shape = RoundedCornerShape(12.dp),
@@ -222,36 +217,22 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                         })
                 }
             }
-            if (query == null) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!creatingTask) {
-                        if (mode != ViewMode.Projects) Button({ creatingTask = true }, Modifier.weight(1f)) {
-                            Icon(Icons.Default.Add, null)
-                            Text("Task")
+            if (choosingType) {
+                AlertDialog(onDismissRequest = { choosingType = false },
+                    title = { Text("What would you like to create?") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Creation.entries.forEach { option ->
+                                OutlinedButton({
+                                    choosingType = false
+                                    creating = option
+                                }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                    Text(if (option == Creation.Task) "New task" else "New project")
+                                }
+                            }
                         }
-                        if (mode != ViewMode.Tasks) OutlinedButton({ creatingProject = true }, Modifier.weight(1f)) {
-                            Icon(Icons.Default.Add, null)
-                            Text("Project")
-                        }
-                    } else {
-                        val requester = remember { FocusRequester() }
-                        OutlinedTextField(draft, { draft = it }, Modifier.weight(1f).focusRequester(requester),
-                            shape = RoundedCornerShape(16.dp), singleLine = true,
-                            placeholder = { Text("Task name") },
-                            trailingIcon = {
-                                IconButton(::dismissInput) { Icon(Icons.Default.Close, "Cancel") }
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { addTask() }))
-                        Button(::addTask, enabled = draft.isNotBlank()) { Text("Add") }
-                        LaunchedEffect(Unit) {
-                            requester.requestFocus()
-                            keyboard?.show()
-                        }
-                    }
-                }
+                    },
+                    confirmButton = { TextButton({ choosingType = false }) { Text("Cancel") } })
             }
         }
     }
@@ -266,7 +247,7 @@ private fun Section(label: String, count: Int) {
 }
 
 @Composable
-private fun NewProjectPage(board: Board, cancel: () -> Unit, create: (String, String) -> Unit) {
+private fun ColumnScope.NewEntryPage(board: Board, type: Creation, cancel: () -> Unit, create: (String, String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf(board.activeId) }
     var choosing by remember { mutableStateOf(false) }
@@ -278,13 +259,12 @@ private fun NewProjectPage(board: Board, cancel: () -> Unit, create: (String, St
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(cancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") }
-        Text("New project", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-        Button(::submit, enabled = name.isNotBlank()) { Text("Add") }
+        Text(if (type == Creation.Task) "New task" else "New project", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
     }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(requester),
-            label = { Text("Project name") }, singleLine = true,
+            label = { Text(if (type == Creation.Task) "Task name" else "Project name") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }))
         Box {
@@ -315,6 +295,8 @@ private fun NewProjectPage(board: Board, cancel: () -> Unit, create: (String, St
             }
         }
     }
+    Button(::submit, Modifier.fillMaxWidth().padding(vertical = 10.dp).heightIn(min = 52.dp),
+        enabled = name.isNotBlank()) { Text("Add") }
     LaunchedEffect(Unit) {
         requester.requestFocus()
         keyboard?.show()

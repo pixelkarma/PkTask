@@ -14,16 +14,19 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 @Composable
 fun CategoryPicker(categories: List<Category>, selected: String?, choose: (String) -> Unit) {
@@ -37,27 +40,11 @@ fun CategoryPicker(categories: List<Category>, selected: String?, choose: (Strin
 
 @Composable
 fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
-    var draft by rememberSaveable { mutableStateOf("") }
-    var categoryColor by rememberSaveable { mutableStateOf<PrimaryColor?>(null) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
-    val focus = LocalFocusManager.current
-    fun reset() {
-        focus.clearFocus()
-        draft = ""
-        categoryColor = null
-        editing = null
-        removing = null
-    }
-    fun submit() {
-        if (!board.validName(draft, editing)) return
-        save(editing?.let { board.editCategory(it, draft, categoryColor) } ?: board.addCategory(draft, categoryColor))
-        reset()
-    }
-
     var pickingColor by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
     if (pickingColor) {
         PrimaryColorPage(board.primaryColor, { save(board.copy(primaryColor = it)) }) { pickingColor = false }
         return
@@ -71,80 +58,118 @@ fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column {
                 Row(Modifier.fillMaxWidth().clickable {
-                    focus.clearFocus()
                     pickingColor = true
                 }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Default color", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Text(board.primaryColor.name, style = MaterialTheme.typography.bodyMedium)
-                    Icon(Icons.Default.KeyboardArrowRight, "All colors")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "All colors")
                 }
                 ColorSwatches(board.primaryColor) { save(board.copy(primaryColor = it)) }
             }
         }
-        Text("Categories", style = MaterialTheme.typography.titleMedium)
-        Text("Each tab has its own overview, tasks and projects.", style = MaterialTheme.typography.bodyMedium)
-        val duplicate = draft.isNotBlank() && !board.validName(draft, editing)
-        OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(if (editing == null) "New category" else "Edit category") },
-            isError = duplicate, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }))
-        if (duplicate) Text("This name is already in use.", color = MaterialTheme.colorScheme.error)
-        Surface(shape = RoundedCornerShape(16.dp)) {
-            Column {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp).heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Category color", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Text(categoryColor?.name ?: "Default", style = MaterialTheme.typography.bodyMedium)
-                    if (categoryColor != null) {
-                        IconButton({ categoryColor = null }) { Icon(Icons.Default.Close, "Use default color") }
-                    }
-                }
-                ColorSwatches(categoryColor) { categoryColor = it }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (editing != null) TextButton({ reset() }) { Text("Cancel") }
-            Button(::submit, enabled = board.validName(draft, editing)) {
-                Text(if (editing == null) "Add category" else "Save changes")
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Categories", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            IconButton({ adding = true }) { Icon(Icons.Default.Add, "New category") }
         }
         board.categories.forEach { category ->
-            val count = board.entries.count { it.categoryId == category.id }
-            Surface(shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.padding(end = 10.dp).size(18.dp)
-                            .background((category.color ?: board.primaryColor).dark, CircleShape))
-                        Column(Modifier.weight(1f)) {
-                            Text(category.name, style = MaterialTheme.typography.titleMedium)
-                            Text(if (count == 1) "1 item" else "$count items", style = MaterialTheme.typography.bodySmall)
-                        }
-                        IconButton({
-                            reset()
-                            editing = category.id
-                            draft = category.name
-                            categoryColor = category.color
-                            scope.launch { scroll.animateScrollTo(0) }
-                        }) { Icon(Icons.Default.Edit, "Edit ${category.name}") }
-                        IconButton({
-                            reset()
-                            removing = category.id
-                        }, enabled = board.categories.size > 1) {
-                            Icon(Icons.Default.Delete, "Remove ${category.name}")
-                        }
-                    }
-                    if (removing == category.id) {
-                        RemovalOptions(board, category, cancel = { reset() }) {
-                            save(it)
-                            reset()
-                        }
-                    }
-                }
+            key(category.id) {
+                CategoryRow(board, category, edit = { editing = category.id }, remove = { removing = category.id })
             }
         }
     }
+
+    if (adding || editing != null) {
+        CategoryEditor(board, board.categories.find { it.id == editing },
+            dismiss = { adding = false; editing = null }, save = save)
+    }
+    board.categories.find { it.id == removing }?.let { category ->
+        AlertDialog(onDismissRequest = { removing = null },
+            title = { Text("Remove ${category.name}?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    RemovalOptions(board, category, cancel = { removing = null }) {
+                        removing = null
+                        save(it)
+                    }
+                }
+            }, confirmButton = {})
+    }
+}
+
+@Composable
+private fun CategoryRow(board: Board, category: Category, edit: () -> Unit, remove: () -> Unit) {
+    val count = board.entries.count { it.categoryId == category.id }
+    val canRemove = board.categories.size > 1
+    val swipe = rememberSwipeToDismissBoxState()
+    LaunchedEffect(swipe.currentValue) {
+        if (swipe.currentValue != SwipeToDismissBoxValue.Settled) {
+            if (canRemove) remove()
+            swipe.reset()
+        }
+    }
+    val shape = RoundedCornerShape(16.dp)
+    SwipeToDismissBox(state = swipe, enableDismissFromStartToEnd = canRemove,
+        enableDismissFromEndToStart = canRemove,
+        backgroundContent = {
+            if (swipe.dismissDirection != SwipeToDismissBoxValue.Settled) {
+                val start = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error, shape).padding(horizontal = 20.dp),
+                    contentAlignment = if (start) Alignment.CenterStart else Alignment.CenterEnd) {
+                    Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.onError)
+                }
+            }
+        }) {
+        Surface(onClick = edit, shape = shape, modifier = Modifier.fillMaxWidth().semantics {
+            if (canRemove) customActions = listOf(CustomAccessibilityAction("Remove ${category.name}") {
+                remove()
+                true
+            })
+        }) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(18.dp).background((category.color ?: board.primaryColor).dark, CircleShape))
+                Text(category.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(if (count == 1) "1 item" else "$count items", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryEditor(board: Board, category: Category?, dismiss: () -> Unit, save: (Board) -> Unit) {
+    var draft by rememberSaveable { mutableStateOf(category?.name.orEmpty()) }
+    var color by rememberSaveable { mutableStateOf(category?.color) }
+    val valid = board.validName(draft, category?.id)
+    val requester = remember { FocusRequester() }
+    fun submit() {
+        if (!valid) return
+        save(if (category == null) board.addCategory(draft, color) else board.editCategory(category.id, draft, color))
+        dismiss()
+    }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text(if (category == null) "New category" else "Edit category") },
+        text = {
+            LaunchedEffect(Unit) { requester.requestFocus() }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth().focusRequester(requester),
+                    singleLine = true, label = { Text("Category name") }, isError = draft.isNotBlank() && !valid,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }))
+                if (draft.isNotBlank() && !valid) Text("This name is already in use.", color = MaterialTheme.colorScheme.error)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Category color", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Text(color?.name ?: "Default")
+                    if (color != null) IconButton({ color = null }) { Icon(Icons.Default.Close, "Use default color") }
+                }
+                ColorSwatches(color) { color = it }
+            }
+        },
+        confirmButton = {
+            Button(::submit, enabled = valid) { Text(if (category == null) "Add" else "Save") }
+        },
+        dismissButton = { TextButton(dismiss) { Text("Cancel") } })
 }
 
 @Composable

@@ -83,9 +83,9 @@ data class Board(
         return copy(entries = listOf(entry.copy(categoryId = activeId)) + entries)
     }
 
-    fun createProject(title: String, categoryId: String): Board {
+    fun createEntry(title: String, categoryId: String, project: Boolean): Board {
         require(categories.any { it.id == categoryId })
-        return copy(activeId = categoryId).add(Entry(title.trim(), project = true))
+        return copy(activeId = categoryId).add(Entry(title.trim(), project = project))
     }
 
     fun update(entry: Entry) = copy(entries = entries.map { existing ->
