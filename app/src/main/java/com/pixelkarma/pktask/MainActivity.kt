@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var board by remember { mutableStateOf(initial) }
             val night = isSystemInDarkTheme()
-            val colors = remember(board.primaryColor, night) { board.primaryColor.scheme(night) }
+            val colors = remember(board.activeColor, night) { board.activeColor.scheme(night) }
             MaterialTheme(colorScheme = colors) {
                 TaskScreen(board, save = {
                     prefs.edit { putString("board", it.encode()) }

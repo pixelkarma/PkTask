@@ -93,9 +93,10 @@ private fun Checklist(entry: Entry, change: (Entry) -> Unit, edit: ((Int) -> Uni
 
 @Composable
 fun ProjectDetail(
-    entry: Entry, categories: List<Category>, back: () -> Unit, change: (Entry) -> Unit, finish: () -> Unit,
+    entry: Entry, category: Category, back: () -> Unit, change: (Entry) -> Unit, finish: () -> Unit,
     attach: () -> Unit, open: (Document) -> Unit
 ) {
+    var menu by remember { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var finishing by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -120,13 +121,25 @@ fun ProjectDetail(
 
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-        Text("Project", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        TextButton({ renaming = true }) { Text("Rename") }
+        Text(category.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box {
+            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Project options") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Rename") }, onClick = {
+                    menu = false
+                    renaming = true
+                })
+                DropdownMenuItem(text = { Text("Finish project") }, onClick = {
+                    menu = false
+                    finishing = true
+                })
+            }
+        }
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text(entry.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        CategoryPicker(categories, entry.categoryId) { change(entry.copy(categoryId = it)) }
         Surface(shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(vertical = 14.dp)) {
                 Column(Modifier.padding(horizontal = 16.dp)) {
@@ -168,7 +181,6 @@ fun ProjectDetail(
                 }
             }
         }
-        Button({ finishing = true }, Modifier.fillMaxWidth()) { Text("Finish project") }
     }
     if (finishing) AlertDialog(onDismissRequest = { finishing = false }, title = { Text("Finish project?") },
         text = { Text("This removes the project, including its checklist and notes. Linked files stay in their original locations.") },

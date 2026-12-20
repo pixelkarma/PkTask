@@ -6,13 +6,13 @@ By **pixelkarma** · [Download Android APK](https://github.com/pixelkarma/PkTask
 
 ## First use
 
-Tap a swatch at the top of Settings or open Primary color to choose Mint, Sky, Lavender, Rose, Amber or Slate. The selection applies across all categories and follows the system light or dark theme.
+Choose a default color in Settings. When adding or editing a category, pick a category color to override the default. Clear the override with the × beside the color name. The theme follows the selected category in light and dark mode.
 
-Choose Personal or Work at the top. Overview, Tasks, Projects and search only show items in that category. Open Settings to add, rename or remove categories. To move a task, edit its title and select a category. For projects, select the category on the project page.
+Choose Personal or Work at the top. Overview, Tasks, Projects and search only show items in that category. Open Settings to add, rename or remove categories. To move a task, edit its title and select a category. Choose a project’s category from the dropdown when creating it. The category is read-only when editing a project.
 
 Tap Task or Project, type a title, then tap Add or press Done. Tap a task title to edit it.
 
-Tap a project’s arrow to check off steps in the list. Tap its title to open the full project. Press Done after each new step to keep entering steps. Notes expand and save as you type. You can also link files, rename the project or finish it from this page. Undo briefly restores an item after completion.
+Tap a project’s arrow to check off steps in the list. Tap its title to open the full project. Press Done after each new step to keep entering steps. Notes expand and save as you type. Link documents under Files. Open the top-right menu to rename or finish the project. Undo briefly restores an item after completion.
 
 When removing a category, you can move its items to another category or permanently delete them along with their steps, notes and file links. Keep at least one category.
 

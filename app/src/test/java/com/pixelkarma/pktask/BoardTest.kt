@@ -87,7 +87,7 @@ class BoardTest {
 
     @Test fun renamePreservesMembershipAndExplicitRemovalMovesOnlyChosenGroup() {
         val home = board.addCategory(" Home ").add(Entry("Paint"))
-        val renamed = home.rename(home.activeId, "House")
+        val renamed = home.editCategory(home.activeId, "House", null)
         assertEquals("Paint", renamed.activeEntries.single().title)
         assertFalse(renamed.validName(" HOUSE "))
         val moved = renamed.removeCategory(home.activeId, "work")
@@ -118,5 +118,39 @@ class BoardTest {
     @Test(expected = IllegalArgumentException::class)
     fun cannotDeleteLastCategoryAndContents() {
         board.deleteCategory("work").deleteCategory("personal")
+    }
+
+    @Test fun projectCreationSelectsDestinationAndEditsCannotMoveIt() {
+        val work = board.createProject("  Brief  ", "work")
+        val created = work.activeEntries.single()
+        assertEquals("Brief", created.title)
+        assertTrue(created.project)
+        val edited = work.update(created.copy(categoryId = "personal", notes = "Review"))
+        assertEquals(created.copy(notes = "Review"), edited.activeEntries.single())
+        assertEquals(board.entries, edited.copy(activeId = "personal").activeEntries)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun unknownProjectDestinationIsRejected() {
+        board.createProject("Brief", "missing")
+    }
+
+    @Test fun categoryThemesSurviveRenameReloadAndSwitching() {
+        val custom = board.copy(primaryColor = PrimaryColor.Amber)
+            .editCategory("work", "Office", PrimaryColor.Sky)
+            .addCategory("Garden", PrimaryColor.Mint)
+        val stored = Board.decode(custom.encode())
+        assertEquals(PrimaryColor.Mint, stored.activeColor)
+        assertEquals(PrimaryColor.Amber, stored.copy(activeId = "personal").activeColor)
+        val work = stored.createProject("Brief", "work")
+        assertEquals(PrimaryColor.Sky, work.activeColor)
+        assertEquals("Office", work.activeCategory.name)
+        assertEquals(PrimaryColor.Amber, work.editCategory("work", "Work", null).activeColor)
+    }
+
+    @Test fun oldCategoriesInheritSavedGlobalColor() {
+        val old = Board.decode("""{"categories":[{"id":"work","name":"Work"}],"activeId":"work","primaryColor":"Rose"}""")
+        assertEquals(PrimaryColor.Rose, old.activeColor)
+        assertEquals(PrimaryColor.Lavender, old.copy(primaryColor = PrimaryColor.Lavender).activeColor)
     }
 }

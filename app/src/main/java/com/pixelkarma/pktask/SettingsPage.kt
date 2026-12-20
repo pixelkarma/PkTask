@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 @Composable
 fun CategoryPicker(categories: List<Category>, selected: String?, choose: (String) -> Unit) {
@@ -37,23 +38,26 @@ fun CategoryPicker(categories: List<Category>, selected: String?, choose: (Strin
 @Composable
 fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
     var draft by rememberSaveable { mutableStateOf("") }
+    var categoryColor by rememberSaveable { mutableStateOf<PrimaryColor?>(null) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var removing by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     fun reset() {
         focus.clearFocus()
         draft = ""
+        categoryColor = null
         editing = null
         removing = null
     }
     fun submit() {
         if (!board.validName(draft, editing)) return
-        save(editing?.let { board.rename(it, draft) } ?: board.addCategory(draft))
+        save(editing?.let { board.editCategory(it, draft, categoryColor) } ?: board.addCategory(draft, categoryColor))
         reset()
     }
 
     var pickingColor by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     if (pickingColor) {
         PrimaryColorPage(board.primaryColor, { save(board.copy(primaryColor = it)) }) { pickingColor = false }
         return
@@ -72,7 +76,7 @@ fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
                 }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text("Primary color", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text("Default color", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Text(board.primaryColor.name, style = MaterialTheme.typography.bodyMedium)
                     Icon(Icons.Default.KeyboardArrowRight, "All colors")
                 }
@@ -83,14 +87,27 @@ fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
         Text("Each tab has its own overview, tasks and projects.", style = MaterialTheme.typography.bodyMedium)
         val duplicate = draft.isNotBlank() && !board.validName(draft, editing)
         OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(if (editing == null) "New category" else "Rename category") },
+            label = { Text(if (editing == null) "New category" else "Edit category") },
             isError = duplicate, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }))
         if (duplicate) Text("This name is already in use.", color = MaterialTheme.colorScheme.error)
+        Surface(shape = RoundedCornerShape(16.dp)) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp).heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Category color", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(categoryColor?.name ?: "Default", style = MaterialTheme.typography.bodyMedium)
+                    if (categoryColor != null) {
+                        IconButton({ categoryColor = null }) { Icon(Icons.Default.Close, "Use default color") }
+                    }
+                }
+                ColorSwatches(categoryColor) { categoryColor = it }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             if (editing != null) TextButton({ reset() }) { Text("Cancel") }
             Button(::submit, enabled = board.validName(draft, editing)) {
-                Text(if (editing == null) "Add category" else "Save name")
+                Text(if (editing == null) "Add category" else "Save changes")
             }
         }
         board.categories.forEach { category ->
@@ -98,6 +115,8 @@ fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
             Surface(shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.padding(end = 10.dp).size(18.dp)
+                            .background((category.color ?: board.primaryColor).dark, CircleShape))
                         Column(Modifier.weight(1f)) {
                             Text(category.name, style = MaterialTheme.typography.titleMedium)
                             Text(if (count == 1) "1 item" else "$count items", style = MaterialTheme.typography.bodySmall)
@@ -106,7 +125,9 @@ fun SettingsPage(board: Board, save: (Board) -> Unit, back: () -> Unit) {
                             reset()
                             editing = category.id
                             draft = category.name
-                        }) { Icon(Icons.Default.Edit, "Rename ${category.name}") }
+                            categoryColor = category.color
+                            scope.launch { scroll.animateScrollTo(0) }
+                        }) { Icon(Icons.Default.Edit, "Edit ${category.name}") }
                         IconButton({
                             reset()
                             removing = category.id
@@ -173,7 +194,7 @@ private fun RemovalOptions(board: Board, category: Category, cancel: () -> Unit,
 }
 
 @Composable
-private fun ColorSwatches(selected: PrimaryColor, choose: (PrimaryColor) -> Unit) {
+private fun ColorSwatches(selected: PrimaryColor?, choose: (PrimaryColor) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 8.dp).selectableGroup()) {
         val columns = if (maxWidth >= 288.dp) 6 else 3
         Column {

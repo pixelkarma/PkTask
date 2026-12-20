@@ -3,10 +3,12 @@ package com.pixelkarma.pktask
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,7 +38,8 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var creatingProject by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var creatingTask by rememberSaveable { mutableStateOf(false) }
+    var creatingProject by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     var expanded by rememberSaveable { mutableStateOf(listOf<String>()) }
     var target by rememberSaveable { mutableStateOf<String?>(null) }
@@ -75,26 +78,24 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
         keyboard?.hide()
         focus.clearFocus()
         draft = ""
-        creatingProject = null
+        creatingTask = false
+        creatingProject = false
     }
 
-    fun add() {
-        val project = creatingProject ?: return
-        if (draft.isBlank()) return
-        val taskCount = current.activeEntries.count { !it.project }
-        save(current.add(Entry(draft.trim(), project)))
+    fun addTask() {
+        if (!creatingTask || draft.isBlank()) return
+        save(current.add(Entry(draft.trim())))
         dismissInput()
-        val section = if (project && mode == ViewMode.Overview && taskCount > 0) taskCount + 1 else 0
-        scroll.requestScrollToItem(section)
+        scroll.requestScrollToItem(0)
     }
 
-    val detail = board.entries.find { it.id == detailId && it.project }
+    val detail = board.activeEntries.find { it.id == detailId && it.project }
     fun leaveProject() {
         dismissInput()
         detailId = null
     }
     BackHandler(query != null) { query = null }
-    BackHandler(creatingProject != null) { dismissInput() }
+    BackHandler(creatingProject || creatingTask) { dismissInput() }
     BackHandler(detail != null) { leaveProject() }
     BackHandler(settings) { settings = false }
     val visible = board.activeEntries.filter { it.matches(query.orEmpty()) }
@@ -112,8 +113,18 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                 }
                 return@Column
             }
+            if (creatingProject) {
+                NewProjectPage(board, cancel = ::dismissInput) { name, category ->
+                    val updated = current.createProject(name, category)
+                    save(updated)
+                    dismissInput()
+                    val tasksBefore = updated.activeEntries.count { !it.project }
+                    scroll.requestScrollToItem(if (mode == ViewMode.Overview && tasksBefore > 0) tasksBefore + 1 else 0)
+                }
+                return@Column
+            }
             if (detail != null) {
-                ProjectDetail(detail, board.categories, back = ::leaveProject,
+                ProjectDetail(detail, board.activeCategory, back = ::leaveProject,
                     change = { save(current.update(it)) },
                     finish = {
                         leaveProject()
@@ -137,7 +148,7 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                                 if (category.id != current.activeId) dismissInput()
                                 save(current.copy(activeId = category.id))
                                 scroll.requestScrollToItem(0)
-                            }, text = {
+                            }, unselectedContentColor = colors.onSurfaceVariant, text = {
                                 Text(category.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                             })
                         }
@@ -156,7 +167,7 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                 ViewMode.entries.forEach { tab ->
                     val active = tab == mode
                     Surface(onClick = {
-                        if (mode != tab && creatingProject != null) dismissInput()
+                        if (mode != tab && creatingTask) dismissInput()
                         mode = tab
                         scope.launch { scroll.scrollToItem(0) }
                     }, modifier = Modifier.weight(1f).semantics { selected = active }, shape = RoundedCornerShape(12.dp),
@@ -215,8 +226,8 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (creatingProject == null) {
-                        if (mode != ViewMode.Projects) Button({ creatingProject = false }, Modifier.weight(1f)) {
+                    if (!creatingTask) {
+                        if (mode != ViewMode.Projects) Button({ creatingTask = true }, Modifier.weight(1f)) {
                             Icon(Icons.Default.Add, null)
                             Text("Task")
                         }
@@ -228,13 +239,13 @@ fun TaskScreen(board: Board, save: (Board) -> Unit, resolve: suspend (Uri) -> Do
                         val requester = remember { FocusRequester() }
                         OutlinedTextField(draft, { draft = it }, Modifier.weight(1f).focusRequester(requester),
                             shape = RoundedCornerShape(16.dp), singleLine = true,
-                            placeholder = { Text(if (creatingProject == true) "Project name" else "Task name") },
+                            placeholder = { Text("Task name") },
                             trailingIcon = {
                                 IconButton(::dismissInput) { Icon(Icons.Default.Close, "Cancel") }
                             },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { add() }))
-                        Button(::add, enabled = draft.isNotBlank()) { Text("Add") }
+                            keyboardActions = KeyboardActions(onDone = { addTask() }))
+                        Button(::addTask, enabled = draft.isNotBlank()) { Text("Add") }
                         LaunchedEffect(Unit) {
                             requester.requestFocus()
                             keyboard?.show()
@@ -251,5 +262,61 @@ private fun Section(label: String, count: Int) {
     Row(Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(count.toString(), Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun NewProjectPage(board: Board, cancel: () -> Unit, create: (String, String) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var categoryId by rememberSaveable { mutableStateOf(board.activeId) }
+    var choosing by remember { mutableStateOf(false) }
+    val selected = board.categories.first { it.id == categoryId }
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun submit() {
+        if (name.isNotBlank()) create(name, categoryId)
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(cancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Cancel") }
+        Text("New project", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        Button(::submit, enabled = name.isNotBlank()) { Text("Add") }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().focusRequester(requester),
+            label = { Text("Project name") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }))
+        Box {
+            OutlinedButton({
+                keyboard?.hide()
+                choosing = true
+            }, Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(12.dp)) {
+                Text("Category", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(12.dp))
+                Text(selected.name, Modifier.weight(1f))
+                Icon(Icons.Default.ArrowDropDown, "Choose category")
+            }
+            DropdownMenu(choosing, { choosing = false }) {
+                board.categories.forEach { category ->
+                    DropdownMenuItem(text = { Text(category.name) },
+                        leadingIcon = {
+                            Box(Modifier.size(18.dp).background((category.color ?: board.primaryColor).dark,
+                                CircleShape))
+                        },
+                        trailingIcon = {
+                            if (category.id == categoryId) Icon(Icons.Default.Check, "Selected")
+                        },
+                        onClick = {
+                            categoryId = category.id
+                            choosing = false
+                        })
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        requester.requestFocus()
+        keyboard?.show()
     }
 }
